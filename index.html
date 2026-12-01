@@ -72,10 +72,41 @@
       color: var(--text-dark);
     }
 
-    .video-background{position:fixed; inset:0; z-index:-2; overflow:hidden}
-    .bg-video{
-      position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
-      min-width:100%; min-height:100%; object-fit:cover; filter:none;
+    /* ===== خلفية الموقع: صورة الصفحة + أورورا الهيرو ===== */
+    .bg-stack{position:fixed; inset:0; z-index:-2; overflow:hidden; pointer-events:none}
+
+    /* 1) خلفية الصفحة كلها */
+    .bg-page{
+      position:absolute; inset:-2%;
+      background:url("4-bg-moody-glow.jpg") center center / cover no-repeat;
+      transform:scale(1.02);
+    }
+    .bg-page::after{
+      content:""; position:absolute; inset:0;
+      background:linear-gradient(180deg, rgba(9,11,26,.28) 0%, rgba(7,9,22,.72) 100%);
+      transition: background .5s ease;
+    }
+    /* لايت مود: طبقة فاتحة فوق الصورة عشان الصفحة تفضل لايت */
+    body:not(.dark-mode) .bg-page::after{
+      background:linear-gradient(180deg, rgba(240,245,255,.90) 0%, rgba(223,232,255,.95) 100%);
+    }
+
+    /* 2) أورورا الهيرو: بتدوب في خلفية الصفحة من غير حد حاد */
+    .bg-hero{
+      position:absolute; top:-14vh; left:-12vw; right:-12vw; height:88vh;
+      background:url("3-bg-aurora-mesh.jpg") center top / cover no-repeat;
+      -webkit-mask-image:radial-gradient(135% 100% at 50% 6%, #000 0%, #000 40%, rgba(0,0,0,.55) 66%, transparent 100%);
+      mask-image:radial-gradient(135% 100% at 50% 6%, #000 0%, #000 40%, rgba(0,0,0,.55) 66%, transparent 100%);
+      opacity:.85;
+      mix-blend-mode:screen;
+      transition: opacity .5s ease;
+    }
+    body:not(.dark-mode) .bg-hero{
+      opacity:.6;
+      mix-blend-mode:multiply;
+    }
+    @media (max-width:600px){
+      .bg-hero{top:-8vh; height:70vh; left:-18vw; right:-18vw}
     }
 
     /* ===== زينة العيد ===== */
@@ -422,8 +453,9 @@
     </button>
   </div>
 
-  <div class="video-background">
-    <video class="bg-video" src="videos/koko2.mp4" muted loop autoplay playsinline></video>
+  <div class="bg-stack" aria-hidden="true">
+    <div class="bg-page"></div>
+    <div class="bg-hero"></div>
   </div>
 
   <div class="modal-overlay" id="workingModal" style="display:none; position:fixed; inset:0; z-index:1000; background:rgba(0,0,0,.7); backdrop-filter: blur(10px); align-items:center; justify-content:center">
