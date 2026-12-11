@@ -2,6 +2,7 @@ User-agent: *
 Allow: /
 
 # صفحة رسايل التواصل مش للفهرسة
+Disallow: /repcntact
 Disallow: /repcntact.html
 
 Sitemap: https://7lbsaa.vercel.app/sitemap.xml
