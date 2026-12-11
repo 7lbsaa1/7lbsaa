@@ -1,19 +1,22 @@
 // Supabase Edge Function: message-photo
-// Hands the signed-in owner a short-lived link to one contact message's photo,
-// and deletes photos when a message is deleted.
+// Hands the signed-in owner the photo bytes themselves, and deletes photos when
+// a message is deleted.
+//
+// Why bytes and not a link: a signed URL dies after a few minutes, so any
+// thumbnail rendered from an older render stops working. The owner's browser
+// asks for the bytes, keeps them in memory as a blob URL, and nothing expires.
 //
 // The message-photos bucket is private and has no read policy for anyone: not
 // anon, not authenticated. The only way to an image is this function, and it
 // answers one person - the owner's own login. The service role key never leaves
-// the server.
+// the server, and the bytes never become a shareable public link.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const OWNER_EMAIL = (Deno.env.get("ADMIN_EMAIL") ?? "3moryashraf90@gmail.com").toLowerCase();
 const BUCKET = "message-photos";
-const TTL_SECONDS = 300;
-const MAX_PATHS = 50;
+const MAX_BYTES = 8 * 1024 * 1024;
 
 const ALLOWED_ORIGINS = ["https://7lbsaa1.github.io", "https://7lbsaa.vercel.app"];
 
@@ -71,8 +74,7 @@ Deno.serve(async (req) => {
   }
 
   const raw = Array.isArray(body?.paths) ? body.paths : body?.path ? [body.path] : [];
-  const paths = [...new Set(raw.filter((p): p is string => typeof p === "string" && NAME_RE.test(p)))]
-    .slice(0, MAX_PATHS);
+  const paths = [...new Set(raw.filter((p): p is string => typeof p === "string" && NAME_RE.test(p)))];
   if (!paths.length) return json({ ok: false, error: "no valid path" }, 400, req);
 
   const auth = { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY };
@@ -86,18 +88,29 @@ Deno.serve(async (req) => {
     return json({ ok: res.ok, deleted: res.ok ? paths : [] }, res.ok ? 200 : 502, req);
   }
 
-  const urls: Record<string, { url: string; expires_in: number }> = {};
-  for (const path of paths) {
-    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/${BUCKET}/${path}`, {
-      method: "POST",
-      headers: { ...auth, "Content-Type": "application/json" },
-      body: JSON.stringify({ expiresIn: TTL_SECONDS }),
-    });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data?.signedURL) {
-      urls[path] = { url: `${SUPABASE_URL}/storage/v1${data.signedURL}`, expires_in: TTL_SECONDS };
-    }
-  }
-  if (!Object.keys(urls).length) return json({ ok: false, error: "no such photo" }, 404, req);
-  return json({ ok: true, urls }, 200, req);
+  // One image per request: the response is the image itself, not a link to it.
+  if (paths.length !== 1) return json({ ok: false, error: "one path per request" }, 400, req);
+  const path = paths[0];
+
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${path}`, { headers: auth });
+  if (!res.ok) return json({ ok: false, error: "no such photo" }, 404, req);
+
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.byteLength > MAX_BYTES) return json({ ok: false, error: "too large" }, 413, req);
+
+  const type = res.headers.get("content-type") ?? "";
+  const mime = /^image\/(jpeg|png|webp)$/.test(type.split(";")[0].trim())
+    ? type.split(";")[0].trim()
+    : path.endsWith(".png") ? "image/png" : path.endsWith(".webp") ? "image/webp" : "image/jpeg";
+
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      "content-type": mime,
+      "content-length": String(bytes.byteLength),
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      ...corsHeaders(req),
+    },
+  });
 });

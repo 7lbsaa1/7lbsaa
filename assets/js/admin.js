@@ -120,26 +120,47 @@
   }
 
   function openPhoto(path) {
-    photoLinks([path]).then(function (urls) {
-      var info = urls[path];
-      if (info && info.url) lightbox(info.url);
-    });
+    photoUrl(path).then(function (url) { if (url) lightbox(url); });
   }
 
-  /* Ask the edge function for short-lived links to the message photos.
-     The bucket has no read policy, so this is the only way to an image. */
-  function photoLinks(paths) {
-    if (!paths.length) return Promise.resolve({});
-    return withToken().then(function (token) {
+  /* Photos come back as bytes, not as a link, so nothing here can expire.
+     The bytes live in this tab as a blob URL for as long as the page is open,
+     and the same URL feeds both the thumbnail and the full-size lightbox.
+     The bucket has no read policy, so the edge function is the only way in. */
+  var photoUrls = {};
+  var photoPending = {};
+
+  function photoUrl(path) {
+    if (photoUrls[path]) return Promise.resolve(photoUrls[path]);
+    if (photoPending[path]) return photoPending[path];
+    photoPending[path] = withToken().then(function (token) {
       return fetch(base + '/functions/v1/message-photo', {
         method: 'POST',
         headers: { 'apikey': key, 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paths: paths })
+        body: JSON.stringify({ path: path })
       });
     }).then(function (res) {
-      if (!res.ok) return {};
-      return res.json().catch(function () { return {}; });
-    }).then(function (data) { return (data && data.urls) || {}; });
+      if (!res.ok) return null;
+      var type = res.headers.get('content-type') || '';
+      if (type.indexOf('image/') !== 0) return null;
+      return res.blob();
+    }).then(function (blob) {
+      if (!blob) return null;
+      var url = URL.createObjectURL(blob);
+      photoUrls[path] = url;
+      return url;
+    }).catch(function () { return null; }).then(function (url) {
+      delete photoPending[path];
+      return url;
+    });
+    return photoPending[path];
+  }
+
+  function forgetPhoto(path) {
+    if (photoUrls[path]) {
+      try { URL.revokeObjectURL(photoUrls[path]); } catch (e) { /* older browsers */ }
+      delete photoUrls[path];
+    }
   }
 
   function deletePhoto(path) {
@@ -171,8 +192,7 @@
   function render(rows) {
     listEl.textContent = '';
     byId = {};
-    var wantPhotos = [];
-    rows.forEach(function (r) { byId[r.id] = r; if (r.photo_path) wantPhotos.push(r.photo_path); });
+    rows.forEach(function (r) { byId[r.id] = r; });
     if (!rows.length) {
       listEl.appendChild(el('div', 'empty', 'مفيش رسايل لحد دلوقتي.'));
       return;
@@ -227,13 +247,11 @@
       listEl.appendChild(card);
     });
 
-    photoLinks(wantPhotos).then(function (urls) {
-      listEl.querySelectorAll('a.msg-thumb-link').forEach(function (a) {
-        var info = urls[a.dataset.path];
-        if (!info || !info.url) { a.remove(); return; }
-        a.href = info.url;
+    listEl.querySelectorAll('a.msg-thumb-link').forEach(function (a) {
+      photoUrl(a.dataset.path).then(function (url) {
+        if (!url) { a.remove(); return; }
         var im = a.querySelector('img');
-        if (im) im.src = info.url;
+        if (im) im.src = url;
       });
     });
   }
@@ -282,6 +300,7 @@
       });
     }).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (row.photo_path) forgetPhoto(row.photo_path);
       loadMessages();
     }).catch(function () {
       window.alert('مش عارفين نمسح الرسالة. جرب تاني.');
