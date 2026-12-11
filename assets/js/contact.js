@@ -18,6 +18,7 @@
   var thumb = document.getElementById('photoThumb');
   var clearBtn = document.getElementById('photoClear');
   var MAX_BYTES = 5 * 1024 * 1024;
+  var MAX_SOURCE_BYTES = 40 * 1024 * 1024;
   var MAX_SIDE = 1600;
   var picked = null;      // { blob, name }
   var pickedUrl = '';
@@ -40,7 +41,7 @@
     if (pickedUrl) { URL.revokeObjectURL(pickedUrl); pickedUrl = ''; }
     if (preview) preview.hidden = true;
     if (fileInput) fileInput.value = '';
-    if (photoName) photoName.textContent = 'اختار صورة — JPG أو PNG، لحد 5 ميجا';
+    if (photoName) photoName.textContent = 'اختار صورة — أي صيغة، لحد 5 ميجا';
   }
 
   /* decode, shrink to a sane size, always hand the server a JPEG */
@@ -74,22 +75,23 @@
       clear();
       var file = fileInput.files && fileInput.files[0];
       if (!file) { resetPhoto(); return; }
-      if (!/^image\//.test(file.type)) {
-        show('الملف لازم يكون صورة.', 'err'); resetPhoto(); return;
-      }
-      if (file.size > MAX_BYTES) {
-        show('الصورة كبيرة — الحد 5 ميجا.', 'err'); resetPhoto(); return;
+      /* Anything the browser can decode is accepted - png, webp, gif, bmp,
+         avif, heic on phones - and every one of them leaves here as a JPEG.
+         The 5 MB cap is checked on the converted file, not on what was picked. */
+      if (file.size > MAX_SOURCE_BYTES) {
+        show('الصورة كبيرة أوي — جرب صورة أصغر من 40 ميجا.', 'err'); resetPhoto(); return;
       }
       shrink(file).then(function (blob) {
-        if (blob.size > MAX_BYTES) { show('الصورة كبيرة بعد الضغط — جرب صورة أصغر.', 'err'); resetPhoto(); return; }
-        picked = { blob: blob, name: file.name || 'photo.jpg' };
+        if (!blob || blob.type !== 'image/jpeg') throw new Error('encode');
+        if (blob.size > MAX_BYTES) { show('الصورة لسه كبيرة بعد الضغط — جرب صورة أصغر.', 'err'); resetPhoto(); return; }
+        picked = { blob: blob, name: 'photo.jpg' };
         if (pickedUrl) URL.revokeObjectURL(pickedUrl);
         pickedUrl = URL.createObjectURL(blob);
         if (thumb) thumb.src = pickedUrl;
         if (preview) preview.hidden = false;
         if (photoName) photoName.textContent = 'الصورة اتظبطت — اضغط لتغييرها';
       }).catch(function () {
-        show('مش قادرين نقرا الصورة دي. جرب صورة JPG أو PNG.', 'err');
+        show('مش قادرين نقرا الصورة دي — جرب صورة بصيغة تانية.', 'err');
         resetPhoto();
       });
     });
