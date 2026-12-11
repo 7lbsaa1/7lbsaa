@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
 
-# رابط خريطة الموقع
-Sitemap: https://7lbsaa1.github.io/7lbsaa/sitemap.xml
+# صفحة رسايل التواصل مش للفهرسة
+Disallow: /repcntact.html
+
+Sitemap: https://7lbsaa.vercel.app/sitemap.xml
