@@ -16,7 +16,7 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const OWNER_EMAIL = (Deno.env.get("ADMIN_EMAIL") ?? "3moryashraf90@gmail.com").toLowerCase();
 const BUCKET = "message-photos";
-const MAX_BYTES = 8 * 1024 * 1024;
+const MAX_BYTES = 16 * 1024 * 1024;
 
 const ALLOWED_ORIGINS = ["https://7lbsaa1.github.io", "https://7lbsaa.vercel.app"];
 
@@ -44,7 +44,7 @@ const json = (body: unknown, status = 200, req?: Request) =>
 
 // A message photo is always "msg/<uuid>.jpg". Anything else is refused, so the
 // caller cannot walk the bucket or reach another object.
-const NAME_RE = /^msg\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
+const NAME_RE = /^msg\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp|gif|heic|heif|avif|bmp|tif|tiff)$/;
 
 async function ownerFrom(req: Request): Promise<boolean> {
   const header = req.headers.get("authorization") ?? "";
@@ -98,10 +98,14 @@ Deno.serve(async (req) => {
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.byteLength > MAX_BYTES) return json({ ok: false, error: "too large" }, 413, req);
 
-  const type = res.headers.get("content-type") ?? "";
-  const mime = /^image\/(jpeg|png|webp)$/.test(type.split(";")[0].trim())
-    ? type.split(";")[0].trim()
-    : path.endsWith(".png") ? "image/png" : path.endsWith(".webp") ? "image/webp" : "image/jpeg";
+  const stored = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const BY_EXT: Record<string, string> = {
+    jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+    gif: "image/gif", heic: "image/heic", heif: "image/heif", avif: "image/avif",
+    bmp: "image/bmp", tif: "image/tiff", tiff: "image/tiff",
+  };
+  const ext = (path.split(".").pop() ?? "").toLowerCase();
+  const mime = stored.startsWith("image/") ? stored : (BY_EXT[ext] ?? "application/octet-stream");
 
   return new Response(bytes, {
     status: 200,

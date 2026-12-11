@@ -93,34 +93,58 @@
   /* The photo stays a small thumbnail in the card. Clicking it opens the full
      image over the page, with a close button, instead of a new tab. A fresh
      short-lived link is asked for on every open, so an old one can never be reused. */
-  var lbEl = null;
-  function lightbox(url) {
+  var lbEl = null, lbImg = null, lbNote = null;
+  function lightbox(url, path) {
     if (!lbEl) {
       lbEl = el('div', 'msg-lb');
       lbEl.setAttribute('role', 'dialog');
       lbEl.setAttribute('aria-modal', 'true');
-      var lbImg = el('img', 'msg-lb-img');
+      lbImg = el('img', 'msg-lb-img');
       lbImg.alt = 'صورة مرفقة';
+      lbNote = el('a', 'msg-file-chip');
+      lbNote.hidden = true;
       var lbClose = el('button', 'msg-lb-x', '\u00d7');
       lbClose.type = 'button';
       lbClose.setAttribute('aria-label', 'اقفل الصورة');
       lbEl.appendChild(lbImg);
+      lbEl.appendChild(lbNote);
       lbEl.appendChild(lbClose);
       document.body.appendChild(lbEl);
       var shut = function () {
         lbEl.classList.remove('is-open');
         lbImg.removeAttribute('src');
+        lbNote.hidden = true;
       };
       lbClose.addEventListener('click', shut);
       lbEl.addEventListener('click', function (e) { if (e.target === lbEl) shut(); });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') shut(); });
     }
-    lbEl.querySelector('img').src = url;
+    /* A format the browser cannot draw (HEIC from a phone, TIFF) still has to
+       be reachable: the same bytes are offered as a download instead. */
+    lbNote.hidden = true;
+    lbImg.hidden = false;
+    lbImg.onerror = function () {
+      lbImg.hidden = true;
+      lbNote.hidden = false;
+      lbNote.href = url;
+      lbNote.download = fileName(path);
+      lbNote.textContent = 'نزّل الصورة (' + extOf(path) + ')';
+    };
+    lbImg.src = url;
     lbEl.classList.add('is-open');
   }
 
+  function extOf(path) {
+    var m = /\.([a-z0-9]{2,5})$/i.exec(path || '');
+    return m ? m[1].toLowerCase() : 'jpg';
+  }
+
+  function fileName(path) {
+    return 'photo.' + extOf(path);
+  }
+
   function openPhoto(path) {
-    photoUrl(path).then(function (url) { if (url) lightbox(url); });
+    photoMeta(path).then(function (meta) { if (meta) lightbox(meta.url, path); });
   }
 
   /* Photos come back as bytes, not as a link, so nothing here can expire.
@@ -130,7 +154,7 @@
   var photoUrls = {};
   var photoPending = {};
 
-  function photoUrl(path) {
+  function photoMeta(path) {
     if (photoUrls[path]) return Promise.resolve(photoUrls[path]);
     if (photoPending[path]) return photoPending[path];
     photoPending[path] = withToken().then(function (token) {
@@ -141,26 +165,26 @@
       });
     }).then(function (res) {
       if (!res.ok) return null;
-      var type = res.headers.get('content-type') || '';
-      if (type.indexOf('image/') !== 0) return null;
-      return res.blob();
-    }).then(function (blob) {
-      if (!blob) return null;
-      var url = URL.createObjectURL(blob);
-      photoUrls[path] = url;
-      return url;
-    }).catch(function () { return null; }).then(function (url) {
+      var type = (res.headers.get('content-type') || '').split(';')[0].trim();
+      if (type.indexOf('image/') !== 0) type = 'image/' + (extOf(path) === 'jpg' ? 'jpeg' : extOf(path));
+      return res.blob().then(function (blob) {
+        if (!blob) return null;
+        return { url: URL.createObjectURL(blob), type: type };
+      });
+    }).catch(function () { return null; }).then(function (meta) {
       delete photoPending[path];
-      return url;
+      if (meta) photoUrls[path] = meta;
+      return meta;
     });
     return photoPending[path];
   }
 
   function forgetPhoto(path) {
-    if (photoUrls[path]) {
-      try { URL.revokeObjectURL(photoUrls[path]); } catch (e) { /* older browsers */ }
-      delete photoUrls[path];
+    var meta = photoUrls[path];
+    if (meta && meta.url) {
+      try { URL.revokeObjectURL(meta.url); } catch (e) { /* older browsers */ }
     }
+    delete photoUrls[path];
   }
 
   function deletePhoto(path) {
@@ -223,10 +247,12 @@
         img.loading = 'lazy';
         link.appendChild(img);
         link.addEventListener('click', function (e) {
+          if (link.dataset.download === '1') return;   /* let the browser take the file */
           e.preventDefault();
           openPhoto(link.dataset.path);
         });
         card.appendChild(link);
+        loadThumb(link, row.photo_path);
       }
 
       var actions = el('div', 'msg-actions');
@@ -247,12 +273,25 @@
       listEl.appendChild(card);
     });
 
-    listEl.querySelectorAll('a.msg-thumb-link').forEach(function (a) {
-      photoUrl(a.dataset.path).then(function (url) {
-        if (!url) { a.remove(); return; }
-        var im = a.querySelector('img');
-        if (im) im.src = url;
-      });
+  }
+
+  /* A thumbnail the browser cannot draw (HEIC, TIFF) turns into a download
+     chip with the same bytes, so the attachment is never a dead image. */
+  function loadThumb(link, path) {
+    photoMeta(path).then(function (meta) {
+      if (!meta) { link.remove(); return; }
+      var im = link.querySelector('img');
+      if (!im) return;
+      im.onerror = function () {
+        im.remove();
+        link.dataset.download = '1';
+        link.removeAttribute('role');
+        link.setAttribute('aria-label', 'نزّل الصورة المرفقة');
+        link.href = meta.url;
+        link.download = fileName(path);
+        link.appendChild(el('span', 'msg-file-chip', 'نزّل الصورة (' + extOf(path) + ')'));
+      };
+      im.src = meta.url;
     });
   }
 

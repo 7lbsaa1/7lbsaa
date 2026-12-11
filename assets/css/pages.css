@@ -329,6 +329,9 @@ body.dark-mode .file-clear { border-color: var(--border-dark); }
 .msg-lb-x { position: absolute; top: max(12px, 2vmin); left: max(12px, 2vmin); width: 40px; height: 40px; border: 0; border-radius: 50%; font-size: 24px; line-height: 1; color: #101a33; background: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
 .msg-thumb { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border-light); display: block; }
 body.dark-mode .msg-thumb { border-color: var(--border-dark); }
+.msg-file-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; padding: 9px 14px; border-radius: 10px; border: 1px solid var(--border-light); font-size: 14px; line-height: 1.4; color: var(--accent-light); background: rgba(47, 107, 255, .07); text-decoration: none; }
+body.dark-mode .msg-file-chip { border-color: var(--border-dark); background: rgba(255, 255, 255, .06); }
+.msg-lb .msg-file-chip { color: #101a33; background: #fff; border: 0; padding: 16px 24px; font-size: 16px; }
 
 /* ==========================================================================
    Contact page, layout 3: hero strip, then the form card and the info card.
